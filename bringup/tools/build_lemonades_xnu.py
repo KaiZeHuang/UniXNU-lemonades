@@ -396,9 +396,11 @@ def main():
                     ' \tif (cache_error) panic("offline owner SystemOS mount failed: %d stage=%d mount=%d dev=%s auth=%d rc=%d", cache_error, native_owner_cache_stage, native_owner_cache_mount_status, native_owner_cache_device_path[0] ? native_owner_cache_device_path : "-", native_owner_cache_authorized, native_owner_cache_root_recheck);\n')
                 bootsys.write_text(text)
                 run("root-policy", [sys.executable, str(ROOT / "tools/build_lemonades_root_bundle.py"),
-                                    "--external"])
+                                    "--external"]
+                                   + (["--boot-progress"] if args.screen_diagnostics else []))
             elif args.owner_root != "off":
-                run("root-policy", [sys.executable, str(ROOT / "tools/build_lemonades_root_bundle.py")])
+                run("root-policy", [sys.executable, str(ROOT / "tools/build_lemonades_root_bundle.py")]
+                    + (["--boot-progress"] if args.screen_diagnostics else []))
         if args.owner_root != "off" and not args.reuse_storage_from:
             run("storage-providers", [sys.executable, str(ROOT / "tools/build_lemonades_storage_providers.py"),
                 "--snapshot", str(ROOT / "out/lemonades-qemu/29-aes-live-metadata/gdb-stop.json")])

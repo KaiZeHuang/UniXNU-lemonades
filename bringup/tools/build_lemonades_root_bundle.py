@@ -134,7 +134,7 @@ _verified_root_policy_count:
             "sample_indices": indices, "sample_lengths": lengths}
 
 
-def compile_bundle(out):
+def compile_bundle(out, boot_progress=False):
     rec = TREE/"build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_init.o.json"
     record = json.loads(rec.read_text().strip().rstrip(","))
     sources = [UP/"kits/VerifiedRoot/src/verified_root.c",
@@ -151,8 +151,13 @@ def compile_bundle(out):
     for source in sources:
         obj = out/(source.stem + ".o")
         chosen = cpp_record if source.suffix == ".cpp" else record
-        compile_from(chosen, source, obj, ["-I", str(UP/"kits/VerifiedRoot/include"),
-                                           "-Wno-unnecessary-virtual-specifier", "-Wno-error"])
+        # A Mach-O static link rejects an unresolved weak import, so the
+        # optional boot_progress_stage() call is compiled in only when
+        # libBootProgress.a is part of the final image.
+        extra = ["-I", str(UP/"kits/VerifiedRoot/include"),
+                 "-Wno-unnecessary-virtual-specifier", "-Wno-error",
+                 "-DLEMONADES_BOOT_PROGRESS=" + ("1" if boot_progress else "0")]
+        compile_from(chosen, source, obj, extra)
         objects.append(obj)
     sdk = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], text=True).strip()
     subprocess.run(["xcrun", "clang", "-target", "arm64-apple-ios17.0", "-isysroot", sdk,
@@ -168,12 +173,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--external", action="store_true",
                         help="only the owner key; the envelopes are read from the userdata image")
+    parser.add_argument("--boot-progress", action="store_true",
+                        help="libBootProgress.a is force-loaded into the image; the "
+                             "optional boot_progress_stage() diagnostic may be called")
     args = parser.parse_args()
     out = TREE/"build/lemonades-root-policy"
     out.mkdir(parents=True, exist_ok=True)
     result = emit_external(out) if args.external else emit_embedded(out)
-    archive, sources = compile_bundle(out)
+    archive, sources = compile_bundle(out, boot_progress=args.boot_progress)
     result.update({"archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+                   "boot_progress": bool(args.boot_progress),
                    "source_sha256": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
                                      for p in [*sources, Path(__file__)]},
                    "apple_signature_claim": False, "runtime_verified": False})

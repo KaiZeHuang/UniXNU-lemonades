@@ -53,6 +53,9 @@ volatile uint32_t native_verified_block_manifest_queries = 0;
 // otherwise the positive errno). Shown on the boot-progress page.
 volatile uint32_t native_owner_cache_probe[8] = {0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
                                                  0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff};
+// The same probe results as text, so the diagnostic survives whether or not
+// the optional boot-progress package is part of the final link.
+char native_owner_cache_summary[192] = {0};
 }
 
 extern "C" int
@@ -116,10 +119,18 @@ native_verified_block_manifest_sha384(dev_t device, const char *uuid, uint8_t di
 extern "C" user_addr_t
 native_owner_cache_envp(user_addr_t scratch)
 {
-	// weak_import, not weak: boot-progress is an optional package and may be
-	// absent from a given link. A plain weak declaration still requires the
-	// symbol to exist and turns this into an undefined-symbol link failure.
-	extern void boot_progress_stage(const char *) __attribute__((weak_import));
+	// The boot-progress package is optional, and a Mach-O static link rejects
+	// an unresolved weak import, so the diagnostic call must be compiled in
+	// or out at build time. LEMONADES_BOOT_PROGRESS is set by the bundle
+	// builder from the same switch that decides whether libBootProgress.a is
+	// force-loaded into the final image, so the call and the definition can
+	// never disagree.
+#ifndef LEMONADES_BOOT_PROGRESS
+#define LEMONADES_BOOT_PROGRESS 0
+#endif
+#if LEMONADES_BOOT_PROGRESS
+	extern void boot_progress_stage(const char *);
+#endif
 	static const char *const dirs[] = {
 		"/System/Library/Caches/com.apple.dyld",
 		"/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld",
@@ -154,11 +165,13 @@ native_owner_cache_envp(user_addr_t scratch)
 		}
 		used += written;
 	}
-	if (boot_progress_stage) {
-		char line[176];
-		snprintf(line, sizeof(line), "cacheprobe %s", summary);
-		boot_progress_stage(line);
-	}
+	// Publish the probe result as text regardless of the boot-progress
+	// profile: the optional package reads it when it is linked in.
+	snprintf(native_owner_cache_summary, sizeof(native_owner_cache_summary),
+	    "cacheprobe %s", summary);
+#if LEMONADES_BOOT_PROGRESS
+	boot_progress_stage(native_owner_cache_summary);
+#endif
 	const char *chosen = dirs[0];
 	char path[192];
 	for (size_t index = 0; index < sizeof(dirs) / sizeof(dirs[0]); ++index) {
