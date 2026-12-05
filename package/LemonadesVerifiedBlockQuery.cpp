@@ -116,7 +116,10 @@ native_verified_block_manifest_sha384(dev_t device, const char *uuid, uint8_t di
 extern "C" user_addr_t
 native_owner_cache_envp(user_addr_t scratch)
 {
-	extern void boot_progress_stage(const char *) __attribute__((weak));
+	// weak_import, not weak: boot-progress is an optional package and may be
+	// absent from a given link. A plain weak declaration still requires the
+	// symbol to exist and turns this into an undefined-symbol link failure.
+	extern void boot_progress_stage(const char *) __attribute__((weak_import));
 	static const char *const dirs[] = {
 		"/System/Library/Caches/com.apple.dyld",
 		"/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld",
